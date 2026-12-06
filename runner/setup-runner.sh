@@ -31,5 +31,33 @@ EOF
 
 cd "$RUNNER_HOME/actions-runner"
 ./svc.sh install "$RUNNER_USER"
+
+# Resource cap for everything a build job runs: RUNNER_MEM of RAM (no swap) and
+# RUNNER_CPUS cores.  The cap sits on the runner service's cgroup, and rootless
+# podman is told not to create its own cgroups, so containers started by a job
+# stay inside that one cgroup and share the cap instead of escaping it.
+RUNNER_MEM="${RUNNER_MEM:-6G}"
+RUNNER_CPUS="${RUNNER_CPUS:-2}"
+UNIT=$(cat .service)
+install -d "/etc/systemd/system/${UNIT}.d"
+cat > "/etc/systemd/system/${UNIT}.d/50-ci-limits.conf" <<EOF
+[Service]
+MemoryMax=${RUNNER_MEM}
+MemorySwapMax=0
+CPUQuota=$((RUNNER_CPUS * 100))%
+TasksMax=4096
+EOF
+RUNNER_UID=$(id -u "$RUNNER_USER")
+install -d "/etc/systemd/system/user-${RUNNER_UID}.slice.d"
+cat > "/etc/systemd/system/user-${RUNNER_UID}.slice.d/50-ci-limits.conf" <<EOF
+[Slice]
+MemoryMax=${RUNNER_MEM}
+MemorySwapMax=0
+CPUQuota=$((RUNNER_CPUS * 100))%
+EOF
+sudo -u "$RUNNER_USER" install -d "$RUNNER_HOME/.config/containers"
+printf '[containers]\ncgroups = "disabled"\n' | sudo -u "$RUNNER_USER" tee "$RUNNER_HOME/.config/containers/containers.conf" >/dev/null
+systemctl daemon-reload
 ./svc.sh start
-echo "runner installed; the CI Runner GPG key still has to be created for $RUNNER_USER (docs/KEYS.md)"
+systemctl show "$UNIT" -p MemoryMax -p CPUQuotaPerSecUSec -p MemorySwapMax
+echo "runner installed (capped at ${RUNNER_MEM} RAM, ${RUNNER_CPUS} cores); the CI Runner GPG key still has to be created for $RUNNER_USER (docs/KEYS.md)"

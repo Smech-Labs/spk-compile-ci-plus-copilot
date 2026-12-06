@@ -57,7 +57,8 @@ jobs:
       - name: Propose the dependency changes for review
         if: success() && hashFiles('ci-out/auto-deps.json') != '' && github.event_name != 'pull_request'
         env:
-          GH_TOKEN: ${{ github.token }}
+          # the org forbids the default token from creating pull requests, so use the PAT
+          GH_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN || github.token }}
         run: |
           if git diff --quiet -- spk-compile.py; then exit 0; fi
           branch="ci/auto-deps-${GITHUB_RUN_ID}"
