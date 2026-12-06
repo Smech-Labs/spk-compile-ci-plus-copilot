@@ -1,0 +1,102 @@
+name: spk-compile CI
+
+# One job: run spk-compile.py.  A missing dependency is fetched from upstream and
+# added to the local spk-compile.py; anything else is filed as an issue and
+# assigned to GitHub Copilot.  Nothing here merges code: fixes arrive as pull
+# requests that a human reads (NO_VIBE_CODING.md).
+#
+# Actions are intentionally NOT pinned to commit SHAs (floating major tags), and
+# the runner image is not pinned either: this repository exists to build against
+# whatever new upstream software is current.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: spk-compile profile
+        default: smechos-plasma-live
+      iso_type:
+        description: "ISO type to build after the rootfs (live, install, shim; empty = none)"
+        default: live
+      release:
+        description: Publish the result (upload to downloads/pkg and create a GitHub Release)
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 3 * * 1"      # weekly, Monday 03:17 UTC
+  push:
+    branches: [main]
+    paths: ["spk-compile.py", "scripts/**", ".github/workflows/ci.yml"]
+
+concurrency:
+  group: spk-compile-ci
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  build:
+    runs-on: [self-hosted, linux, spk-ci]
+    timeout-minutes: 720
+    env:
+      PROFILE: ${{ inputs.profile || 'smechos-plasma-live' }}
+      ISO_TYPE: ${{ inputs.iso_type || 'live' }}
+      GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      GH_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build (auto-fixing missing dependencies)
+        run: bash scripts/ci-build.sh
+
+      - name: Propose the dependency changes for review
+        if: success() && hashFiles('ci-out/auto-deps.json') != '' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- spk-compile.py; then exit 0; fi
+          branch="ci/auto-deps-${GITHUB_RUN_ID}"
+          git config user.name  "CI Runner"
+          git config user.email "smechlabs@smechlabs.org"
+          git checkout -b "$branch"
+          git add spk-compile.py
+          git commit -s -m "CI: add upstream dependencies the build was missing
+
+          Added automatically by scripts/auto_deps.py after a build failure, with
+          sources and sha512 taken from Alpine aports. Built by CI run ${GITHUB_RUN_ID};
+          not boot-tested. A human must read this before merging."
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "CI: add upstream dependencies found missing by the build" \
+            --body "Automatic change from run ${GITHUB_RUN_URL}. Review it: nothing is merged automatically (NO_VIBE_CODING.md)."
+
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-out
+          path: ci-out/
+          if-no-files-found: ignore
+
+  release:
+    needs: build
+    if: ${{ needs.build.result == 'success' && (inputs.release == true || github.event_name == 'schedule') }}
+    runs-on: [self-hosted, linux, spk-ci]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      RUNNER_GPG_KEY: ${{ vars.RUNNER_GPG_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign, upload and release
+        run: bash scripts/release.sh
