@@ -1,0 +1,79 @@
+name: Build and publish spk
+
+# Builds new spk versions from Smech-Labs/spk with spk-compile.py's own phases
+# and publishes spk.spkg to pkg.smech.xyz, superseding the previous file (the
+# repo keeps one file per package name). Installed systems then see the newer
+# version through spk.
+#
+# The build needs the SmechOS build image, cross toolchain and Rust, so the job
+# runs only on a runner labeled `spk-builder` (not the small VPS runner). Until
+# such a runner is registered, the job waits in the queue.
+
+on:
+  workflow_dispatch:
+    inputs:
+      spk_ref:
+        description: "Smech-Labs/spk tag or commit to build (empty = newest tag)"
+        default: ""
+      spk_ver:
+        description: "Version string for that ref (required for a commit, e.g. 2.6.1)"
+        default: ""
+  schedule:
+    - cron: "41 4 * * *"      # daily: build only if the newest spk tag is newer than the repo's
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spk-publish
+  cancel-in-progress: false
+
+jobs:
+  spk:
+    runs-on: [self-hosted, linux, spk-builder]
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SPK_REF: ${{ inputs.spk_ref }}
+      SPK_VER: ${{ inputs.spk_ver }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is there anything new to build?
+        id: check
+        run: |
+          live=$(curl -sf https://pkg.smech.xyz/spk.spkg | tar -xOf - control.tar.xz | tar -xJOf - ./control | sed -n 's/^version: //p' || true)
+          want="${SPK_VER:-}"
+          if [ -z "$want" ]; then
+            tag=$(gh api repos/Smech-Labs/spk/tags -q '.[0].name' || true); want="${tag#v}"
+          fi
+          echo "live=$live want=${want:-none}"
+          echo "live=$live" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "schedule" ] && { [ -z "$want" ] || [ "$(printf '%s\n%s\n' "$live" "$want" | sort -V | tail -1)" = "$live" ]; }; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build spk from source
+        if: steps.check.outputs.run == 'true'
+        run: bash scripts/build-spk.sh
+
+      - name: Publish spk.spkg (supersedes the old one)
+        if: steps.check.outputs.run == 'true'
+        run: |
+          npx wrangler r2 object put smech-packages/spk.spkg --file spk-out/spk.spkg \
+            --content-type application/octet-stream --remote
+          got=$(curl -sf https://pkg.smech.xyz/spk.spkg | sha256sum | cut -d' ' -f1)
+          want=$(cut -d' ' -f1 spk-out/spk.spkg.sha256)
+          [ "$got" = "$want" ] || { echo "the repo serves a different file than the one built"; exit 1; }
+          echo "published spk $(cat spk-out/spk.version)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spk-out
+          path: spk-out/
+          if-no-files-found: ignore
