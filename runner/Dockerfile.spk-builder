@@ -1,0 +1,36 @@
+# The spk-builder runner image: the SmechOS build image (Dockerfile.build,
+# Ubuntu 24.04 so the glibc matches the target) plus what a GitHub Actions
+# job needs on top of it: host Rust 1.99.1 with rust-src, Node for wrangler,
+# gh, jq and the runner's own libraries.  Built by runner/setup-builder.sh as
+#   localhost/smechos-build:base      <- Dockerfile.build
+#   localhost/smechos-spk-builder     <- this file
+ARG BASE=localhost/smechos-build:base
+FROM ${BASE}
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update -qq && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates curl git jq gnupg xz-utils sudo \
+        libicu74 libssl3t64 libkrb5-3 zlib1g liblttng-ust1t64 && \
+    mkdir -p /etc/apt/keyrings && \
+    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli.gpg && \
+    echo "deb [signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
+    apt-get update -qq && apt-get install -y --no-install-recommends gh && \
+    rm -rf /var/lib/apt/lists/*
+
+# spk-compile.py keeps its build tree, source cache and phase stamps under
+# /mnt; the job runs as the unprivileged runner user, so /mnt must be writable.
+RUN chmod 1777 /mnt
+
+# Node (wrangler needs a current LTS; Ubuntu 24.04's nodejs is too old).
+ARG NODE_MAJOR=22
+RUN set -e; v=$(curl -fsSL https://nodejs.org/dist/latest-v${NODE_MAJOR}.x/SHASUMS256.txt | sed -n 's/.*node-\(v[0-9.]*\)-linux-x64.tar.xz/\1/p' | head -1); \
+    curl -fsSL https://nodejs.org/dist/${v}/node-${v}-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1; \
+    node --version
+
+# Host Rust: the version spk-compile.py's phase_spk asks for.  rust-src is
+# not needed from rustup (phase_spk copies the Rust 1.99.1 library sources it
+# extracted itself), but the standalone profile keeps rustc/cargo/rustfmt only.
+ARG RUST_VERSION=1.99.1
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain ${RUST_VERSION} && \
+    chmod -R a+rwX /opt/rustup /opt/cargo && rustc --version && cargo --version

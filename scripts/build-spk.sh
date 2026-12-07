@@ -47,6 +47,20 @@ else
   echo "no tag found; building the ref already pinned in spk-compile.py (spk $ver)"
 fi
 
+# phase_spk rebuilds the SmechOS std with the host rustc (-Zbuild-std) from the
+# Rust library sources that the long `rust` phase normally leaves in
+# BUILD_TMP/rust-src.  Fetch exactly that release's source tarball (checksum
+# verified) instead of running the multi-hour rust phase.
+RV=$(sed -n 's/^    rv  = "\(.*\)"/\1/p' spk-compile.py | head -1)
+RS=/mnt/smechos_build_tmp/rust-src
+if [ ! -d "$RS/library" ]; then
+  tarball=/mnt/spk-compile-sources/rustc-$RV-src.tar.xz; mkdir -p /mnt/spk-compile-sources "$RS"
+  curl -fsSL -o "$tarball" "https://static.rust-lang.org/dist/rustc-$RV-src.tar.xz"
+  curl -fsSL -o "$tarball.sha256" "https://static.rust-lang.org/dist/rustc-$RV-src.tar.xz.sha256"
+  [ "$(sha256sum "$tarball" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$tarball.sha256")" ] || { echo "rustc source checksum mismatch"; exit 1; }
+  tar --strip-components=1 -xf "$tarball" -C "$RS"
+fi
+
 python3 spk-compile.py "$PROFILE" --phase libsolv
 python3 spk-compile.py "$PROFILE" --phase spk
 SPKG_ONLY=spk python3 spk-compile.py "$PROFILE" --phase bundle-spkg
