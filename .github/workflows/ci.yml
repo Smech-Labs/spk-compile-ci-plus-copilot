@@ -39,7 +39,10 @@ permissions:
 
 jobs:
   build:
-    runs-on: [self-hosted, linux, spk-ci]
+    # spk-compile.py needs the SmechOS build image (Ubuntu 24.04, cross toolchain,
+    # Rust) and its persistent build root: that is the spk-builder runner, not
+    # the plain spk-ci runner.
+    runs-on: [self-hosted, linux, spk-builder]
     timeout-minutes: 720
     env:
       PROFILE: ${{ inputs.profile || 'smechos-plasma-live' }}
