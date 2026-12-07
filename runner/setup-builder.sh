@@ -27,6 +27,12 @@ as() { sudo -n -u $U env HOME=$H XDG_RUNTIME_DIR=/run/user/$UID_ "$@"; }
 id $U >/dev/null 2>&1 || { echo "run runner/setup-runner.sh first (creates $U and its resource cap)"; exit 2; }
 [ -d /sys/fs/cgroup ] && loginctl enable-linger $U
 
+echo "[0] container runtime: crun (runc refuses cgroups=disabled) and pasta (rootless networking)"
+apt-get install -y --no-install-recommends podman crun passt uidmap fuse-overlayfs curl jq
+install -d -o $U -g $U $H/.config/containers
+printf '[containers]\ncgroups = "disabled"\n\n[engine]\nruntime = "crun"\n' > $H/.config/containers/containers.conf
+chown $U:$U $H/.config/containers/containers.conf
+
 echo "[1] directories and toolchain"
 install -d -o $U -g $U $B $B/root $B/tmp $B/pkgs $B/src $B/runner $H/x-tools
 if [ ! -x $H/x-tools/x86_64-smechos-linux-gnu/bin/x86_64-smechos-linux-gnu-gcc ]; then

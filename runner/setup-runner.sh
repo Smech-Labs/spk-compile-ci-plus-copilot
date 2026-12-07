@@ -12,7 +12,7 @@ RUNNER_HOME=/home/$RUNNER_USER
 
 apt-get update
 apt-get install -y --no-install-recommends curl ca-certificates git gnupg jq python3 podman \
-    uidmap slirp4netns fuse-overlayfs rclone nodejs npm xorriso squashfs-tools gh
+    uidmap slirp4netns passt crun fuse-overlayfs rclone nodejs npm xorriso squashfs-tools gh
 
 id "$RUNNER_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$RUNNER_USER"
 loginctl enable-linger "$RUNNER_USER"
@@ -56,7 +56,8 @@ MemorySwapMax=0
 CPUQuota=$((RUNNER_CPUS * 100))%
 EOF
 sudo -u "$RUNNER_USER" install -d "$RUNNER_HOME/.config/containers"
-printf '[containers]\ncgroups = "disabled"\n' | sudo -u "$RUNNER_USER" tee "$RUNNER_HOME/.config/containers/containers.conf" >/dev/null
+# crun, not runc: runc rejects cgroups="disabled".
+printf '[containers]\ncgroups = "disabled"\n\n[engine]\nruntime = "crun"\n' | sudo -u "$RUNNER_USER" tee "$RUNNER_HOME/.config/containers/containers.conf" >/dev/null
 systemctl daemon-reload
 ./svc.sh start
 systemctl show "$UNIT" -p MemoryMax -p CPUQuotaPerSecUSec -p MemorySwapMax
