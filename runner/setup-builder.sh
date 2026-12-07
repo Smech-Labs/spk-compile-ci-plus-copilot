@@ -78,7 +78,8 @@ WantedBy=default.target
 EOF
 chown $U:$U $UNIT_DIR/spk-builder.service
 as systemctl --user daemon-reload
-as systemctl --user enable --now spk-builder.service
+as systemctl --user enable spk-builder.service
+as systemctl --user restart spk-builder.service   # pick up a rebuilt image
 sleep 8
 as systemctl --user --no-pager status spk-builder.service | head -8
 echo "spk-builder runner installed (shares the ${RUNNER_MEM:-6G} / ${RUNNER_CPUS:-2}-core cap of $U's user slice)"

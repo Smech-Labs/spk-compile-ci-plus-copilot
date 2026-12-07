@@ -9,7 +9,7 @@ FROM ${BASE}
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq && \
     apt-get install -y --no-install-recommends \
-        ca-certificates curl git jq gnupg xz-utils sudo \
+        ca-certificates curl git jq gnupg xz-utils \
         libicu74 libssl3t64 libkrb5-3 zlib1g liblttng-ust1t64 && \
     mkdir -p /etc/apt/keyrings && \
     curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli.gpg && \
@@ -34,3 +34,13 @@ ARG RUST_VERSION=1.99.1
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain ${RUST_VERSION} && \
     chmod -R a+rwX /opt/rustup /opt/cargo && rustc --version && cargo --version
+
+# spk-compile.py runs file operations in its build root through `sudo`
+# (mkdir/chown/mv/ln).  In this container the runner user already owns the
+# build root and there is no password or terminal, so `sudo` is a pass-through
+# that drops its options and runs the command as the current user.  It is
+# deliberately not a privilege escalation: anything that needs real root
+# fails, as it should.
+RUN printf '%s\n' '#!/bin/sh' \
+ 'while [ $# -gt 0 ]; do case "$1" in --) shift; break;; -n|-E|-S|-H|-k|-A) shift;; -*) shift;; *) break;; esac; done' \
+ 'exec "$@"' > /usr/local/bin/sudo && chmod 755 /usr/local/bin/sudo && sudo true
