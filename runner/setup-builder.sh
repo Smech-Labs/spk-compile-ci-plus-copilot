@@ -30,7 +30,8 @@ id $U >/dev/null 2>&1 || { echo "run runner/setup-runner.sh first (creates $U an
 echo "[1] directories and toolchain"
 install -d -o $U -g $U $B $B/root $B/tmp $B/pkgs $B/src $B/runner $H/x-tools
 if [ ! -x $H/x-tools/x86_64-smechos-linux-gnu/bin/x86_64-smechos-linux-gnu-gcc ]; then
-  sudo -n -u $U tar -xzf "$TC_TGZ" -C $H/x-tools
+  tar -xzf "$TC_TGZ" -C $H/x-tools     # as root: the tarball may sit in a home dir $U cannot read
+  chown -R $U:$U $H/x-tools
 fi
 test -x $H/x-tools/x86_64-smechos-linux-gnu/bin/x86_64-smechos-linux-gnu-gcc
 
