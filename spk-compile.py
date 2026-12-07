@@ -13374,7 +13374,12 @@ def phase_spk(target):
     # spk links libsolv (a hard dependency since the libsolv-backed solver):
     # the libsolv phase runs before this one and installs libsolv.so and
     # libsolvext.so into the target's usr/lib.
-    env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + f" -L native={target}/usr/lib").strip()
+    # -rpath-link: libsolvext.so needs libz/liblzma/libzstd/libexpat, which live in
+    # the target root; without it the cross linker cannot resolve those
+    # dependencies of the library and reports undefined lzma_/gz*/ZSTD_ symbols.
+    env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "")
+                        + f" -L native={target}/usr/lib"
+                        + f" -C link-arg=-Wl,-rpath-link,{target}/usr/lib").strip()
     run(["cargo", "build", "--release", "--locked", "-Zjson-target-spec",
          "--target", CROSS_TRIPLET], cwd=sdir, env=env)
     built = os.path.join(BUILD_TMP, "spk-target", CROSS_TRIPLET, "release", "spk")
