@@ -36,7 +36,9 @@ fi
 test -x $H/x-tools/x86_64-smechos-linux-gnu/bin/x86_64-smechos-linux-gnu-gcc
 
 echo "[2] build image (Dockerfile.build, then the runner layer)"
-cd "$HERE"
+# Build from a copy owned by $U: this checkout may sit in a home dir $U cannot read.
+rm -rf $B/repo; cp -r "$HERE" $B/repo; chown -R $U:$U $B/repo
+cd $B/repo
 as podman build -t localhost/smechos-build:base -f Dockerfile.build .
 as podman build -t localhost/smechos-spk-builder -f runner/Dockerfile.spk-builder .
 
