@@ -61,9 +61,12 @@ if [ ! -d "$RS/library" ]; then
   tar --strip-components=1 -xf "$tarball" -C "$RS"
 fi
 
-# libsolv links zlib/zstd/xz/expat, which the cross-deps phase builds into the
-# target root.  The root and phase stamps live on the builder's persistent
-# volumes, so this is a one-time cost; later runs skip it.
+# libsolv links zlib/zstd/xz/expat.  userland-glibc builds the base userland
+# (including xz/liblzma) into the target root; cross-deps builds zlib, zstd,
+# expat and the rest of the library chain.  The root and the phase stamps live
+# on the builder's persistent volumes, so this is a one-time cost; later runs
+# skip both phases.
+python3 spk-compile.py "$PROFILE" --phase userland-glibc
 python3 spk-compile.py "$PROFILE" --phase cross-deps
 python3 spk-compile.py "$PROFILE" --phase libsolv
 python3 spk-compile.py "$PROFILE" --phase spk
