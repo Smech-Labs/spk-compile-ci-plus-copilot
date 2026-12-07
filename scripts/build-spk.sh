@@ -61,6 +61,10 @@ if [ ! -d "$RS/library" ]; then
   tar --strip-components=1 -xf "$tarball" -C "$RS"
 fi
 
+# libsolv links zlib/zstd/xz/expat, which the cross-deps phase builds into the
+# target root.  The root and phase stamps live on the builder's persistent
+# volumes, so this is a one-time cost; later runs skip it.
+python3 spk-compile.py "$PROFILE" --phase cross-deps
 python3 spk-compile.py "$PROFILE" --phase libsolv
 python3 spk-compile.py "$PROFILE" --phase spk
 SPKG_ONLY=spk python3 spk-compile.py "$PROFILE" --phase bundle-spkg
