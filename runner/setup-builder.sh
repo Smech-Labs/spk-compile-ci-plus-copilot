@@ -15,6 +15,7 @@
 #   gh api -X POST repos/<owner>/<repo>/actions/runners/registration-token -q .token)
 # is read from stdin so it never lands in the process list or this repo.
 set -euo pipefail
+umask 022   # files copied into the image must stay readable by apt's _apt user
 TC_TGZ="${1:?usage: setup-builder.sh <toolchain.tgz>   (registration token on stdin)}"
 read -r TOKEN
 [ -n "$TOKEN" ] || { echo "no registration token on stdin"; exit 2; }
