@@ -64,11 +64,21 @@ fi
 # libsolv links zlib/zstd/xz/expat.  userland-glibc builds the base userland
 # (including xz/liblzma) into the target root; cross-deps builds zlib, zstd,
 # expat and the rest of the library chain.  The root and the phase stamps live
-# on the builder's persistent volumes, so this is a one-time cost; later runs
-# skip both phases.
-python3 spk-compile.py "$PROFILE" --phase userland-glibc
-python3 spk-compile.py "$PROFILE" --phase cross-deps
-python3 spk-compile.py "$PROFILE" --phase libsolv
+# on the builder's persistent volumes.  `--phase X` re-runs a phase even when it
+# is stamped, so check the stamp here: a fresh builder pays for these phases
+# once (about an hour), later runs go straight to spk.  FORCE_PHASES=1 rebuilds.
+STAMPS=/mnt/spk-compile-sources/.stamps
+run_phase() {
+  local n="$1"
+  if [ -e "$STAMPS/${PROFILE}-$n.done" ] && [ -z "${FORCE_PHASES:-}" ]; then
+    echo "phase $n already built (stamp present), skipping"
+  else
+    python3 spk-compile.py "$PROFILE" --phase "$n"
+  fi
+}
+run_phase userland-glibc
+run_phase cross-deps
+run_phase libsolv
 python3 spk-compile.py "$PROFILE" --phase spk
 SPKG_ONLY=spk python3 spk-compile.py "$PROFILE" --phase bundle-spkg
 
