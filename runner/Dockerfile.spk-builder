@@ -44,3 +44,10 @@ RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-to
 RUN printf '%s\n' '#!/bin/sh' \
  'while [ $# -gt 0 ]; do case "$1" in --) shift; break;; -n|-E|-S|-H|-k|-A) shift;; -*) shift;; *) break;; esac; done' \
  'exec "$@"' > /usr/local/bin/sudo && chmod 755 /usr/local/bin/sudo && sudo true
+
+# Autotools: several cross-deps packages (kmod, ...) are built from git-style
+# sources that run `autoreconf --force --install` first.  Dockerfile.build
+# does not ship them.
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+        autoconf automake libtool m4 autopoint gettext && \
+    rm -rf /var/lib/apt/lists/* && autoreconf --version | head -1
